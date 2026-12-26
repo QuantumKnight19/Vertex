@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101a25">
+  <title>VERTEX — Open World Adventure</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game">
+    <div id="loading">
+      <div class="load-mark">V<span>/</span></div>
+      <div class="load-title">VERTEX</div>
+      <div class="load-sub">BUILDING YOUR WORLD</div>
+      <div class="load-track"><i id="loadbar"></i></div>
+      <div id="load-status">Preparing environment…</div>
+    </div>
+
+    <div id="hud" class="hidden">
+      <header class="topbar">
+        <div class="brand"><span class="brand-mark">V/</span><span>VERTEX</span></div>
+        <div class="world-status"><span class="live-dot"></span><span id="world-clock">DAY 01 · 09:00</span><span class="separator">/</span><span id="weather-label">CLEAR SKIES</span></div>
+        <button id="pause-btn" class="icon-btn" aria-label="Pause">Ⅱ</button>
+      </header>
+
+      <section class="left-panel">
+        <div class="panel-kicker">CURRENT OBJECTIVE</div>
+        <div id="objective-title" class="objective-title">Find your footing</div>
+        <div id="objective-desc" class="objective-desc">Explore the city and discover your first challenge.</div>
+        <div class="objective-progress"><i id="objective-progress"></i></div>
+        <div class="objective-meta"><span id="objective-count">0 / 3</span><span>EXPLORATION</span></div>
+      </section>
+
+      <section class="right-panel">
+        <div class="stat"><span class="stat-label">SCORE</span><strong id="score">000000</strong></div>
+        <div class="stat"><span class="stat-label">SPEED</span><strong><span id="speed">0</span><small> KM/H</small></strong></div>
+        <div class="stat"><span class="stat-label">BEST RUN</span><strong id="best-time">—</strong></div>
+      </section>
+
+      <div id="crosshair"><i></i><b></b></div>
+      <div id="toast" class="toast"></div>
+      <div id="challenge-card" class="challenge-card hidden">
+        <div class="panel-kicker">CHALLENGE STARTED</div>
+        <div id="challenge-name">Rooftop Rush</div>
+        <div class="challenge-timer" id="challenge-timer">00:00.0</div>
+        <div class="challenge-hint">Reach every checkpoint. Don't fall.</div>
+      </div>
+
+      <div class="bottom-hud">
+        <div class="control-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>MOVE</span></div>
+        <div class="control-hint"><kbd>SHIFT</kbd><span>SPRINT</span></div>
+        <div class="control-hint"><kbd>SPACE</kbd><span>JUMP</span></div>
+        <div class="control-hint"><kbd>CTRL</kbd><span>SLIDE</span></div>
+        <div class="control-hint"><kbd>E</kbd><span>INTERACT</span></div>
+        <div class="control-hint"><kbd>V</kbd><span>VIEW</span></div>
+        <div class="control-hint"><kbd>ESC</kbd><span>PAUSE</span></div>
+      </div>
+      <div class="mini-message" id="interaction-hint">CLICK TO CAPTURE MOUSE</div>
+    </div>
+
+    <div id="start-screen" class="screen hidden">
+      <div class="screen-backdrop"></div>
+      <div class="screen-content">
+        <div class="eyebrow">AN OPEN WORLD MOVEMENT EXPERIENCE</div>
+        <h1>MOVE<br><em>BEYOND.</em></h1>
+        <p>Find your rhythm. Chase the skyline. Discover what the city is hiding.</p>
+        <button id="start-btn" class="primary-btn">ENTER THE WORLD <span>↗</span></button>
+        <div class="start-foot">SOLO EXPLORATION <span>·</span> PARKOUR <span>·</span> TIME TRIALS</div>
+      </div>
+      <div class="screen-side-note">01 / THE CITY IS YOURS</div>
+    </div>
+
+    <div id="pause-screen" class="overlay-screen hidden">
+      <div class="menu-box">
+        <div class="eyebrow">TAKE A BREATHER</div>
+        <h2>PAUSED<span>.</span></h2>
+        <button id="resume-btn" class="primary-btn">RESUME <span>↗</span></button>
+        <button id="restart-btn" class="secondary-btn">RESTART WORLD</button>
+        <div class="settings-note">WASD move · Mouse look · Shift sprint · Space jump · Ctrl slide · V change view</div>
+      </div>
+    </div>
+
+    <div id="complete-screen" class="overlay-screen hidden">
+      <div class="menu-box">
+        <div class="eyebrow">CHALLENGE COMPLETE</div>
+        <h2>WELL<br><em>PLAYED.</em></h2>
+        <div class="result-time" id="result-time">00:00.0</div>
+        <p id="result-copy">A new personal best.</p>
+        <button id="continue-btn" class="primary-btn">BACK TO THE CITY <span>↗</span></button>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
