@@ -45,6 +45,7 @@
         <div class="stat"><span class="stat-label">BEST RUN</span><strong id="best-time">—</strong></div>
       </section>
 
+      <div class="boost-panel"><div class="boost-head"><span>SLIDEHOP CHARGE</span><strong id="boost-level">1.0×</strong></div><div class="boost-track"><i id="boost-fill"></i></div><div class="boost-foot" id="boost-status">BUILD MOMENTUM</div></div>
       <div id="crosshair"><i></i><b></b></div>
       <div id="toast" class="toast"></div>
       <div id="challenge-card" class="challenge-card hidden">
@@ -56,9 +57,9 @@
 
       <div class="bottom-hud">
         <div class="control-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>MOVE</span></div>
-        <div class="control-hint"><kbd>SHIFT</kbd><span>SPRINT</span></div>
+        <div class="control-hint"><kbd>SHIFT</kbd><span>SLIDEHOP</span></div>
         <div class="control-hint"><kbd>SPACE</kbd><span>JUMP</span></div>
-        <div class="control-hint"><kbd>CTRL</kbd><span>SLIDE</span></div>
+        <div class="control-hint"><kbd>CTRL</kbd><span>SPRINT</span></div>
         <div class="control-hint"><kbd>E</kbd><span>INTERACT</span></div>
         <div class="control-hint"><kbd>V</kbd><span>VIEW</span></div>
         <div class="control-hint"><kbd>ESC</kbd><span>PAUSE</span></div>
@@ -83,11 +84,13 @@
         <div class="eyebrow">TAKE A BREATHER</div>
         <h2>PAUSED<span>.</span></h2>
         <button id="resume-btn" class="primary-btn">RESUME <span>↗</span></button>
+        <button id="settings-btn" class="secondary-btn">CUSTOMIZE GAME</button>
         <button id="restart-btn" class="secondary-btn">RESTART WORLD</button>
-        <div class="settings-note">WASD move · Mouse look · Shift sprint · Space jump · Ctrl slide · V change view</div>
+        <div class="settings-note">WASD move · Mouse look · Shift slidehop · Ctrl sprint · Space jump · V change view</div>
       </div>
     </div>
 
+    <div id="settings-screen" class="overlay-screen hidden"><div class="menu-box settings-box"><div class="eyebrow">MAKE IT YOURS</div><h2>GAME<br><em>SETUP.</em></h2><label class="setting-row"><span>FIELD OF VIEW <b id="fov-value">88°</b></span><input id="fov-setting" type="range" min="65" max="115" value="88"></label><label class="setting-row"><span>MOUSE SENSITIVITY <b id="sens-value">1.0×</b></span><input id="sens-setting" type="range" min="40" max="180" value="100"></label><label class="setting-row"><span>WORLD BRIGHTNESS <b id="bright-value">100%</b></span><input id="bright-setting" type="range" min="80" max="140" value="100"></label><label class="setting-row"><span>CAMERA MODE</span><select id="camera-setting"><option value="0">First person</option><option value="1">Third person</option></select></label><label class="setting-row"><span>INVERT MOUSE LOOK <input id="invert-setting" type="checkbox"></span></label><button id="settings-done" class="primary-btn">SAVE SETTINGS <span>↗</span></button></div></div>
     <div id="complete-screen" class="overlay-screen hidden">
       <div class="menu-box">
         <div class="eyebrow">CHALLENGE COMPLETE</div>
