@@ -35,7 +35,7 @@ $('game').prepend(renderer.domElement);
 const clock = new THREE.Clock();
 const world = { dayTime:0.5, day:1, score:0, collected:0, view:0, started:false, paused:true, toastTimer:0, brightness:1, sensitivity:1, invertLook:false };
 const player = {
-  pos:new THREE.Vector3(0,0.95,18), vel:new THREE.Vector3(), yaw:Math.PI,
+  pos:new THREE.Vector3(-19,0.95,18), vel:new THREE.Vector3(), yaw:Math.PI,
   pitch:0, grounded:false, coyote:0, jumpBuffer:0, sliding:0, stamina:100,
   radius:0.38, height:1.8, cameraHeight:1.58, viewBlend:0, slideCharge:0, slideCombo:0, slideHeld:false
 };
@@ -44,10 +44,11 @@ const solids = [];
 const collectibles = [];
 const checkpoints = [];
 const interactables = [];
+let movingTraffic=[]; let movingWalkers=[];
 let challenge = null;
 let pointerLocked = false;
 let lastHud = 0;
-let currentCheckpoint = new THREE.Vector3(0,0.95,18);
+let currentCheckpoint = new THREE.Vector3(-19,0.95,18);
 
 const mat = (color, roughness=.82, metalness=0) => new THREE.MeshStandardMaterial({color,roughness,metalness});
 const materials = {
@@ -80,11 +81,14 @@ function addTextMarker(text, x,y,z, color='#c8f36b') {
 
 function createWorld(){
   // Broad ground plane and road network.
-  const ground=new THREE.Mesh(new THREE.PlaneGeometry(420,420),materials.ground);
+  const ground=new THREE.Mesh(new THREE.PlaneGeometry(760,760),materials.ground);
   ground.rotation.x=-Math.PI/2;ground.position.y=-.08;ground.receiveShadow=true;scene.add(ground);
-  box('main road',0,.005,0,18,.03,190,materials.asphalt,false,false);
-  box('cross road',0,.008,0,190,.03,18,materials.asphalt,false,false);
-  for(let i=-85;i<=85;i+=10){
+  box('main road',0,.005,0,22,.03,520,materials.asphalt,false,false);
+  box('cross road',0,.008,0,520,.03,22,materials.asphalt,false,false);
+  // Manhattan-style avenues and cross streets create a continuous city grid.
+  for(let n=-6;n<=6;n++){ if(n===0)continue; box('avenue',n*42,.002,0,13,.025,520,materials.asphalt,false,false); box('cross street',0,.004,n*42,520,.025,13,materials.asphalt,false,false); }
+  for(let n=-6;n<=6;n++){ if(n===0)continue; for(const side of [-1,1]){ box('avenue sidewalk',n*42+side*8,.13,0,2,.25,520,materials.sidewalk,false); box('cross sidewalk',0,.13,n*42+side*8,520,.25,2,materials.sidewalk,false); } }
+  for(let i=-250;i<=250;i+=10){
     box('lane marking',0,.03,i,0.18,.02,4.2,materials.white,false,false);
     box('cross marking',i,.035,0,4.2,.02,.18,materials.white,false,false);
   }
@@ -96,28 +100,40 @@ function createWorld(){
 
   // Procedural city blocks. Building collision boxes are simple, stable AABBs.
   const palettes=[0xb8c0bc,0x9daeb0,0x7f969f,0xc7c4b9,0x8d9c9b,0x6d828a];
-  for(let gx=-3;gx<=3;gx++) for(let gz=-8;gz<=8;gz++){
-    if(Math.abs(gx)<=1 && Math.abs(gz)<=1) continue;
-    if(Math.abs(gx)===1 && Math.abs(gz)<5) continue;
-    const x=gx*25+(Math.sin(gz*3+gx)*2), z=gz*24+(Math.cos(gx*4+gz)*2);
-    const w=10+Math.abs(Math.sin(gx*12+gz))*7, d=10+Math.abs(Math.cos(gz*9+gx))*7;
-    const h=8+Math.abs(Math.sin(gx*4+gz*2))*24;
+  const facadeWindowMat=new THREE.MeshStandardMaterial({color:0x5d7f8a,roughness:.28,metalness:.25,emissive:0x182b32});
+  const facadeWindowGeometry=new THREE.BoxGeometry(1.35,1.25,.07);
+  const windowDummy=new THREE.Object3D();
+  for(let gx=-6;gx<=6;gx++) for(let gz=-8;gz<=8;gz++){
+    // Keep broad avenue corridors open through the center of the city.
+    if(Math.abs(gx)<=1 || Math.abs(gz)<=1) continue;
+    const x=gx*42+(Math.sin(gz*3+gx)*3), z=gz*42+(Math.cos(gx*4+gz)*3);
+    const w=18+Math.abs(Math.sin(gx*12+gz))*13, d=18+Math.abs(Math.cos(gz*9+gx))*13;
+    const h=12+Math.abs(Math.sin(gx*4+gz*2))*48;
     const color=palettes[Math.abs((gx*7+gz*11))%palettes.length];
     box('city building',x,h/2,z,w,h,d,mat(color,.65),true);
-    // Windows as thin facade panels.
-    const windowMat=new THREE.MeshStandardMaterial({color:0x5d7f8a,roughness:.28,metalness:.25,emissive:0x182b32});
-    for(let yy=2.4;yy<h-1.2;yy+=2.5){
-      for(let xx=-w/2+1.3;xx<w/2-1;xx+=2.4){
-        const win=new THREE.Mesh(new THREE.BoxGeometry(1.35,1.25,.07),windowMat);
-        win.position.set(x+xx,yy,z-d/2-.045);scene.add(win);
-        const win2=win.clone();win2.position.z=z+d/2+.045;scene.add(win2);
-      }
+    // Repeated facade windows are instanced to keep the large city lightweight.
+    const windowRows=[];for(let yy=3;yy<h-1.2;yy+=4.2)windowRows.push(yy);
+    const windowCols=[];for(let xx=-w/2+1.3;xx<w/2-1;xx+=4.0)windowCols.push(xx);
+    const windowMesh=new THREE.InstancedMesh(facadeWindowGeometry,facadeWindowMat,windowRows.length*windowCols.length*2);
+    let wi=0;
+    for(const yy of windowRows)for(const xx of windowCols)for(let face=0;face<2;face++){
+      windowDummy.position.set(x+xx,yy,z+(face===0?-d/2-.045:d/2+.045));windowDummy.rotation.set(0,face===0?0:Math.PI,0);windowDummy.updateMatrix();windowMesh.setMatrixAt(wi++,windowDummy.matrix);
     }
+    windowMesh.instanceMatrix.needsUpdate=true;windowMesh.castShadow=false;windowMesh.receiveShadow=false;scene.add(windowMesh);
     // rooftop parapet
     if(h>17){
       box('roof parapet',x,h+.35,z,w,.7,d,materials.concrete,false);
       box('roof access',x+w*.22,h+1.2,z,2.4,1.7,2.4,materials.dark,true);
+      // HVAC, water tanks and rooftop details make the skyline feel inhabited.
+      for(let k=0;k<2;k++){ box('rooftop HVAC',x-w*.22+k*2.8,h+1.0,z+d*.18,2.2,1.5,1.8,materials.dark,true); }
+      cylinder(x+w*.25,h+2.0,z-d*.2,1.1,1.1,2.4,materials.dark,12);
     }
+    // Ground-floor storefronts, awnings and facade bands.
+    const accent=new THREE.MeshStandardMaterial({color:[0x3d7483,0xb66a4c,0xd0ad63,0x477b69][Math.abs(gx*3+gz*7)%4],roughness:.55});
+    box('storefront fascia',x,.9,z-d/2-.12,w*.72,.5,.22,accent,false,false);
+    for(let sx=-w*.3;sx<w*.35;sx+=3.1){ box('shop window',x+sx,1.8,z-d/2-.16,2.1,1.6,.09,materials.glass,false,false); }
+    // Fire escapes on a side wall.
+    if((gx+gz)%3===0){ for(let fy=4;fy<Math.min(h,24);fy+=5){ box('fire escape landing',x+w/2+.75,fy,z,1.6,.18,3.4,materials.dark,false,false); box('fire escape rail',x+w/2+.75,fy+.55,z,1.6,.12,3.4,materials.orange,false,false); } }
   }
 
   // A recognizable central plaza with fountain, benches, lamps and trees.
@@ -141,7 +157,7 @@ function createWorld(){
     }
   }
   // Streetlights
-  for(let i=-8;i<=8;i+=2) for(const side of [-1,1]){
+  for(let i=-24;i<=24;i+=2) for(const side of [-1,1]){
     const x=side*11.3,z=i*9;
     cylinder(x,2.4,z,.08,.11,4.8,materials.dark,8);
     const arm=box('lamp arm',x+side*.45,4.7,z,.9,.08,.08,materials.dark,false);
@@ -155,56 +171,62 @@ function createWorld(){
     box('canal rail',35.7,.65,z, .14,1.1,10,materials.dark,false);
     box('canal rail',50.8,.65,z, .14,1.1,10,materials.dark,false);
   }
-  // Parkour district: platforms, ramps, elevated bridges, landing pads.
-  box('parkour start platform',-19,1.0,13,8,1.4,8,materials.blue,true);
-  box('jump platform A',-28,2.8,4,5,1,5,materials.concrete,true);
-  box('jump platform B',-36,4.3,-5,5,1,5,materials.orange,true);
-  box('jump platform C',-26,6.2,-15,6,1,6,materials.concrete,true);
-  box('high landing',-13,8.2,-23,8,1,8,materials.blue,true);
-  box('bridge',-1,8.2,-23,17,.6,3,materials.dark,true);
-  box('final platform',11,9.3,-23,7,1,7,materials.orange,true);
-  // Ramps using rotated boxes; visual ramps are intentionally non-solid to avoid unstable slope collision.
-  const ramp=new THREE.Mesh(new THREE.BoxGeometry(7,.5,11),materials.orange);
-  ramp.position.set(-20,4.4,-8);ramp.rotation.x=-.38;ramp.castShadow=true;ramp.receiveShadow=true;scene.add(ramp);
-  // ground-level obstacle course.
-  box('low vault',-13,.65,22,3,1.3,1.2,materials.orange,true);
-  box('vault block',-7,1.2,28,2,2.4,2,materials.concrete,true);
-  box('long balance beam',-20,.8,34,2,.8,13,materials.blue,true);
-  box('precision pad 1',-28,1.8,43,4,.8,4,materials.orange,true);
-  box('precision pad 2',-36,2.8,51,4,.8,4,materials.orange,true);
-  box('precision pad 3',-28,3.8,59,4,.8,4,materials.orange,true);
-
-  // Decorative cars and pedestrians (simple stylized low-poly life).
-  const carColors=[0x526f80,0xc4c5bb,0xb85e4b,0x39434b,0xd4a64e];
-  for(let i=0;i<9;i++){
-    const x=(i%3-1)*5.5,z=-72+Math.floor(i/3)*55;
-    const body=box('parked car',x,.65,z,2.2,.85,4.1,mat(carColors[i%carColors.length],.38,.25),false);
-    box('car roof',x,1.25,z-.2,1.65,.55,2.1,materials.dark,false);
-    for(const wx of [-.9,.9]) for(const wz of [-1.35,1.35]){
-      const wheel=cylinder(x+wx,.35,z+wz,.35,.35,.18,materials.dark,12);wheel.rotation.z=Math.PI/2;
-    }
+  // Skyline parkour: a wide, gently rising staircase of generous rooftop platforms.
+  // Each landing is close enough to chain with a normal jump; the route climbs above the skyline.
+  const parkMat=[materials.blue,materials.concrete,materials.orange,materials.dark];
+  const stairPoints=[];
+  for(let i=0;i<40;i++){
+    const x=-19, z=8-i*4.1, y=1.0+i*2.45;
+    stairPoints.push([x,y,z]);
+    box('skyline parkour landing '+i,x,y,z,12,1,12,parkMat[i%parkMat.length],true);
+    if(i%5===0 && i>0){box('stair landing plaza',x,y+.58,z,15,.16,15,materials.white,false,false);}
   }
+  // A broad summit deck and railings provide a clear panoramic destination.
+  const summit=stairPoints[39];
+  box('summit observation deck',summit[0],summit[1]+1.0,summit[2],38,2,34,materials.orange,true);
+  for(let x=summit[0]-16;x<=summit[0]+16;x+=8){box('summit rail',x,summit[1]+2.6,summit[2]-15,.25,2,1,materials.white,false,false);box('summit rail',x,summit[1]+2.6,summit[2]+15,.25,2,1,materials.white,false,false);}
+  addTextMarker('THE SUMMIT',summit[0],summit[1]+7,summit[2],'#ffe08a');
+  const gateIndices=[0,3,6,9,12,15,18,21,24,27,30,33,36,39];
+  gateIndices.forEach((idx,n)=>{const q=stairPoints[idx];createCheckpoint(q[0],q[1]+1.45,q[2],String(n+1),idx===39);});
+  createCheckpoint(-19,1.8,13,'START');
+
+  // Living streets: moving taxis, buses, delivery vans and pedestrians.
+  const traffic=[]; const walkers=[];
+  const carPaint=[0xdaa64d,0xe7e8df,0x3f6579,0xb95743,0x303c46,0x6e8b72,0xc8c5b8];
+  function makeTrafficCar(color,scale=1){
+    const g=new THREE.Group();const paint=mat(color,.38,.22);
+    const lower=new THREE.Mesh(new THREE.BoxGeometry(2.15*scale,.72*scale,4.3*scale),paint);lower.position.y=.72*scale;lower.castShadow=true;g.add(lower);
+    const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.68*scale,.78*scale,2.2*scale),materials.glass);cabin.position.set(0,1.38*scale,-.18*scale);g.add(cabin);
+    for(const x of [-.9,.9])for(const z of [-1.35,1.35]){const wh=new THREE.Mesh(new THREE.CylinderGeometry(.36*scale,.36*scale,.2*scale,12),materials.dark);wh.rotation.z=Math.PI/2;wh.position.set(x*scale,.4*scale,z*scale);g.add(wh);}
+    const head=new THREE.MeshBasicMaterial({color:0xfff0c8});for(const x of [-.68,.68]){const lamp=new THREE.Mesh(new THREE.BoxGeometry(.35,.18,.06),head);lamp.position.set(x*scale,.8*scale,2.17*scale);g.add(lamp);}
+    scene.add(g);return g;
+  }
+  for(let i=0;i<34;i++){
+    const lane=i%4, row=Math.floor(i/4), vertical=lane<2, dir=(lane%2?1:-1), pos=-235+row*56, avenue=(Math.floor(i/4)%11-5)*42;
+    const car=makeTrafficCar(carPaint[i%carPaint.length],i%11===0?1.35:1);
+    traffic.push({mesh:car,vertical,dir,offset:pos,lane:vertical?avenue+(lane===0?-5:5):avenue+(lane===2?-5:5),speed:8+(i%5)*2.7,axis:vertical?'z':'x'});
+  }
+  const skin=[0xd7a77e,0x8f5e43,0xe2c2a0,0x5f4639,0xc28a67];
+  for(let i=0;i<42;i++){
+    const g=new THREE.Group();const shirt=mat([0x426d83,0xb65e48,0x567b58,0xd1a54f,0x4a536d][i%5],.82);
+    const body=new THREE.Mesh(new THREE.CapsuleGeometry(.27,.65,3,7),shirt);body.position.y=1.05;g.add(body);
+    const head=new THREE.Mesh(new THREE.SphereGeometry(.22,9,7),mat(skin[i%skin.length]));head.position.y=1.62;g.add(head);
+    const legmat=materials.dark;for(const side of [-1,1]){const leg=new THREE.Mesh(new THREE.BoxGeometry(.16,.62,.18),legmat);leg.position.set(side*.13,.42,0);g.add(leg);}
+    const vertical=i%2===0, dir=i%4<2?1:-1, road=(Math.floor(i/2)%11-5)*42, lane=road+(Math.floor(i/4)%2?8:-8);
+    g.position.set(vertical?lane: -205+(i%14)*30,0,vertical?-210+(i%14)*30:lane);scene.add(g);
+    walkers.push({mesh:g,vertical,dir,lane,offset:vertical?g.position.z:g.position.x,speed:1.0+(i%4)*.25,phase:i*.7});
+  }
+  movingTraffic=traffic; movingWalkers=walkers;
   // Distant hills.
   for(let i=0;i<18;i++){
     const hill=new THREE.Mesh(new THREE.ConeGeometry(22+Math.random()*15,28+Math.random()*30,8),mat(i%2?0x718b78:0x839987));
     hill.position.set(-160+i*19,-9,-170-Math.random()*30);hill.rotation.y=i;hill.receiveShadow=true;scene.add(hill);
   }
 
-  // Parkour route markers and checkpoint beacons.
-  addTextMarker('ROOFTOP RUSH',-19,5,13);
-  addTextMarker('CITY TIME TRIAL',-14,3,22,'#f28b48');
-  createCheckpoint(-19,1.8,13,'START');
-  createCheckpoint(-28,3.7,4,'01');
-  createCheckpoint(-36,5.2,-5,'02');
-  createCheckpoint(-26,7.1,-15,'03');
-  createCheckpoint(-13,9.1,-23,'04');
-  createCheckpoint(11,10.2,-23,'FINISH',true);
-  createChallengePad(-10,0.2,39,'CANAL DASH','canal');
-  createChallengePad(24,0.2,30,'SHARD HUNT','shards');
-  createChallengePad(16,0.2,-38,'PRECISION RUN','precision');
+  // The only challenge is the multi-stage ascent to the summit.
 
   // Glowing collectible shards spread across explorable routes.
-  const spots=[[-5,1,8],[14,1,15],[23,1,2],[-18,2.5,34],[-28,3.3,43],[-36,4.3,51],[-28,5.3,59],[-13,9.1,-23],[11,10.2,-23],[30,1,26],[33,1,58]];
+  const spots=[[-5,1,8],[14,1,15],[23,1,2],[-18,2.5,34],[-8,9,-38],[8,19,-61],[34,34,-85],[66,55,-111],[104,84,-143],[30,1,26],[33,1,58]];
   spots.forEach((p,i)=>createCollectible(...p,i));
 }
 
@@ -252,20 +274,15 @@ function setObjective(title,desc,count,total){
   ui.objectiveProgress.style.width=`${total?count/total*100:0}%`;
 }
 function addScore(points){world.score+=points;ui.score.textContent=String(world.score).padStart(6,'0');}
-const challengeProfiles={
-  rooftop:{name:'Rooftop Rush',start:[-19,1.95,13],route:[[-28,3.7,4],[-36,5.2,-5],[-26,7.1,-15],[-13,9.1,-23],[11,10.2,-23]],reward:1500},
-  canal:{name:'Canal Dash',start:[-10,.95,39],route:[[0,1,39],[13,1,39],[25,1,39],[34,1,15],[34,1,-10]],reward:1100},
-  precision:{name:'Precision Run',start:[-20,1.8,34],route:[[-28,2.7,43],[-36,3.7,51],[-28,4.7,59],[-20,1.8,34]],reward:1300},
-  shards:{name:'Shard Hunt',start:[24,.95,30],route:[],reward:900}
-};
-function startChallenge(type='rooftop'){
+const challengeProfiles={skyline:{name:'THE SKYLINE ASCENT',start:[-19,1.95,13],route:[[-19,2.45,8],[-19,9.8,-4.3],[-19,17.15,-16.6],[-19,24.5,-28.9],[-19,31.85,-41.2],[-19,39.2,-53.5],[-19,46.55,-65.8],[-19,53.9,-78.1],[-19,61.25,-90.4],[-19,68.6,-102.7],[-19,75.95,-115],[-19,83.3,-127.3],[-19,90.65,-139.6],[-19,98,-151.9]],reward:5000}};
+function startChallenge(type='skyline'){
   if(challenge)return;
-  const profile=challengeProfiles[type]||challengeProfiles.rooftop;
-  challenge={type,name:profile.name,start:performance.now(),elapsed:0,next:0,total:type==='shards'?5:profile.route.length,finished:false,route:profile.route,reward:profile.reward,baseCollected:world.collected,beacons:[]};
-  if(type==='rooftop'){checkpoints.forEach(c=>{c.active=false;c.group.visible=true;});checkpoints[0].active=true;}
+  const profile=challengeProfiles[type]||challengeProfiles.skyline;
+  challenge={type,name:profile.name,start:performance.now(),elapsed:0,next:0,total:profile.route.length,finished:false,route:profile.route,reward:profile.reward,baseCollected:world.collected,beacons:[]};
+  checkpoints.forEach(c=>{c.active=false;c.group.visible=true;});
   profile.route.forEach((pt)=>{const gate=new THREE.Mesh(new THREE.TorusGeometry(1.05,.08,8,28),new THREE.MeshStandardMaterial({color:0xffa45b,emissive:0x8a3d16,emissiveIntensity:1.5}));gate.rotation.x=Math.PI/2;gate.position.set(pt[0],pt[1]+1.2,pt[2]);scene.add(gate);challenge.beacons.push(gate);});
   ui.challenge.classList.remove('hidden');ui.challengeName.textContent=challenge.name;
-  setObjective(challenge.name,type==='shards'?'Collect five glowing shards.':'Pass through every glowing gate.',0,challenge.total);
+  setObjective(challenge.name,'Chain the wide rooftop jumps all the way up to the summit observation deck.',0,challenge.total);
   showToast(`${challenge.name.toUpperCase()} — GO!`);
 }
 function completeChallenge(){
@@ -283,7 +300,7 @@ function resetChallenge(){
   challenge?.beacons?.forEach(g=>scene.remove(g));
   challenge=null;ui.challenge.classList.add('hidden');
   checkpoints.forEach((c,i)=>{c.active=false;c.group.visible=true;});
-  setObjective('Find your footing','Explore the city and discover your first challenge.',world.collected,3);
+  setObjective('Explore New York','Find the start marker, then climb to the summit.',0,14);
 }
 
 function setPlayerPosition(x,y,z){
@@ -324,39 +341,57 @@ function groundSnap(previousY){
 }
 function updatePhysics(dt){
   const forward=(keys.KeyW?1:0)-(keys.KeyS?1:0);
-  const strafe=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  const strafe=(keys.KeyA?1:0)-(keys.KeyD?1:0);
   const input=new THREE.Vector3(strafe,0,forward); if(input.lengthSq()>1)input.normalize();
   const slideHeld=!!(keys.ShiftLeft||keys.ShiftRight), sprint=!!(keys.ControlLeft||keys.ControlRight);
   const wasGrounded=player.grounded, speedNow=Math.hypot(player.vel.x,player.vel.z);
   const sin=Math.sin(player.yaw),cos=Math.cos(player.yaw);
   // W follows camera forward; air steering remains responsive by design.
   const wishX=input.x*cos+input.z*sin, wishZ=-input.x*sin+input.z*cos;
-  const hasInput=input.lengthSq()>.001, baseSpeed=sprint&&player.stamina>0?16:9.5;
-  const maxSpeed=slideHeld&&player.grounded?Math.max(baseSpeed,speedNow):baseSpeed;
-  const accel=player.grounded?31:10.5;
-  if(hasInput){player.vel.x=THREE.MathUtils.damp(player.vel.x,wishX*maxSpeed,accel,dt);player.vel.z=THREE.MathUtils.damp(player.vel.z,wishZ*maxSpeed,accel,dt);}
-  else{const friction=player.grounded?(slideHeld?1.1:9.5):.35;player.vel.x=THREE.MathUtils.damp(player.vel.x,0,friction,dt);player.vel.z=THREE.MathUtils.damp(player.vel.z,0,friction,dt);}
+  const hasInput=input.lengthSq()>.001, baseSpeed=sprint&&player.stamina>0?18:11;
+  const accel=player.grounded?24:5.5;
+  if(hasInput){
+    const horizontalSpeed=Math.hypot(player.vel.x,player.vel.z);
+    const alignment=horizontalSpeed>.01?(player.vel.x*wishX+player.vel.z*wishZ)/horizontalSpeed:1;
+    if(horizontalSpeed>baseSpeed*1.05 && alignment>.25){
+      // Preserve earned velocity when steering with the run; input adds a little more acceleration.
+      player.vel.x+=wishX*3.2*dt;
+      player.vel.z+=wishZ*3.2*dt;
+    }else{
+      // At ordinary speeds, accelerate smoothly; opposing input can still brake and turn you around.
+      const steer=horizontalSpeed>baseSpeed?Math.max(5,accel*.48):accel;
+      player.vel.x=THREE.MathUtils.damp(player.vel.x,wishX*baseSpeed,steer,dt);
+      player.vel.z=THREE.MathUtils.damp(player.vel.z,wishZ*baseSpeed,steer,dt);
+    }
+  } else { const friction=player.grounded?(slideHeld?0.22:0.72):0.045; player.vel.x=THREE.MathUtils.damp(player.vel.x,0,friction,dt);player.vel.z=THREE.MathUtils.damp(player.vel.z,0,friction,dt); }
   player.slideHeld=slideHeld;
-  if(slideHeld&&hasInput){player.slideCharge=Math.min(1,player.slideCharge+dt*1.35);if(player.grounded){player.sliding=Math.min(.9,player.sliding+dt*2.2);player.vel.x*=Math.pow(.997,dt*60);player.vel.z*=Math.pow(.997,dt*60);}}
-  else player.sliding=Math.max(0,player.sliding-dt*3.2);
+  if(slideHeld&&hasInput){player.slideCharge=Math.min(1,player.slideCharge+dt*1.65);if(player.grounded){player.sliding=Math.min(1.2,player.sliding+dt*2.5);player.vel.x*=Math.pow(.9995,dt*60);player.vel.z*=Math.pow(.9995,dt*60);}}
+  else player.sliding=Math.max(0,player.sliding-dt*2.4);
   if(sprint&&hasInput&&player.stamina>0)player.stamina=Math.max(0,player.stamina-18*dt);else player.stamina=Math.min(100,player.stamina+20*dt);
   player.jumpBuffer=Math.max(0,player.jumpBuffer-dt);if(player.grounded)player.coyote=.14;else player.coyote=Math.max(0,player.coyote-dt);
   if(player.jumpBuffer>0&&player.coyote>0){
     const charged=player.slideCharge;
-    if(charged>.15&&!slideHeld){const boost=1+Math.min(1.85,charged*1.85);const v=Math.hypot(player.vel.x,player.vel.z);if(v>.1){player.vel.x*=boost;player.vel.z*=boost;}else if(hasInput){player.vel.x=wishX*baseSpeed*boost;player.vel.z=wishZ*baseSpeed*boost;}player.slideCombo=Math.min(12,player.slideCombo+1);showToast(`SLIDEHOP ×${boost.toFixed(2)} · COMBO ${player.slideCombo}`);}else player.slideCombo=Math.max(0,player.slideCombo-1);
-    player.vel.y=slideHeld?9.2:10.8;player.grounded=false;player.coyote=0;player.jumpBuffer=0;player.sliding=0;player.slideCharge=0;
+    if(charged>.15&&!slideHeld){
+      // Each clean chained slidehop compounds the previous velocity. There is deliberately no speed cap.
+      player.slideCombo=Math.min(40,player.slideCombo+1);
+      const boost=1.35+charged*1.35+Math.min(2.2,player.slideCombo*.11);
+      const v=Math.hypot(player.vel.x,player.vel.z);
+      if(v>.1){player.vel.x*=boost;player.vel.z*=boost;}else if(hasInput){player.vel.x=wishX*baseSpeed*boost;player.vel.z=wishZ*baseSpeed*boost;}
+      showToast(`SLIDEHOP ×${boost.toFixed(2)} · CHAIN ${player.slideCombo}`);
+    }else player.slideCombo=Math.max(0,player.slideCombo-1);
+    player.vel.y=slideHeld?10.2:12.2;player.grounded=false;player.coyote=0;player.jumpBuffer=0;player.sliding=0;player.slideCharge=0;
   }
   player.vel.y-=24.5*dt;player.vel.y=Math.max(player.vel.y,-55);player.grounded=false;const prevY=player.pos.y;
   resolveAxis('x',player.vel.x*dt);resolveAxis('z',player.vel.z*dt);resolveAxis('y',player.vel.y*dt);if(!player.grounded)groundSnap(prevY);
   if(!wasGrounded&&player.grounded&&slideHeld){player.slideCharge=Math.min(1,player.slideCharge+.35);showToast('LANDING CHARGED — RELEASE SHIFT + JUMP');}
-  if(player.pos.y < -18){setPlayerPosition(currentCheckpoint.x,currentCheckpoint.y,currentCheckpoint.z);player.slideCombo=0;player.slideCharge=0;showToast('CHECKPOINT RECOVERED');if(challenge){challenge=null;ui.challenge.classList.add('hidden');setObjective('Try again','You fell. The course is waiting.',0,3);}}
-  player.pos.x=THREE.MathUtils.clamp(player.pos.x,-105,105);player.pos.z=THREE.MathUtils.clamp(player.pos.z,-105,105);
+  if(player.pos.y < -18){setPlayerPosition(currentCheckpoint.x,currentCheckpoint.y,currentCheckpoint.z);player.slideCombo=0;player.slideCharge=0;showToast('CHECKPOINT RECOVERED');if(challenge){challenge=null;ui.challenge.classList.add('hidden');setObjective('Try again','You fell. Find the start beacon to restart the ascent.',0,14);}}
+  // No invisible city-edge walls: the player can roam the entire continuous map.
 }
 function updateCamera(dt){
   const target=new THREE.Vector3(player.pos.x,player.pos.y+player.cameraHeight,player.pos.z);
   const lookDir=new THREE.Vector3(Math.sin(player.yaw)*Math.cos(player.pitch),Math.sin(player.pitch),Math.cos(player.yaw)*Math.cos(player.pitch));
   if(world.view===0){
-    camera.position.copy(target);
+    camera.position.lerp(target,1-Math.exp(-18*dt));
     camera.lookAt(target.clone().add(lookDir));
   }else{
     const behind=new THREE.Vector3(-Math.sin(player.yaw)*5,2.2,-Math.cos(player.yaw)*5);
@@ -366,6 +401,12 @@ function updateCamera(dt){
   }
 }
 function updateWorld(dt,elapsed){
+  // Animate vehicles along the avenue grid and pedestrians along sidewalks.
+  for(const v of movingTraffic){
+    if(v.vertical){v.mesh.position.set(v.lane,.05,v.offset);v.mesh.rotation.y=v.dir>0?0:Math.PI;v.offset+=v.dir*v.speed*dt;if(v.offset>260)v.offset=-260;if(v.offset< -260)v.offset=260;}
+    else{v.mesh.position.set(v.offset,.05,v.lane);v.mesh.rotation.y=v.dir>0?Math.PI/2:-Math.PI/2;v.offset+=v.dir*v.speed*dt;if(v.offset>260)v.offset=-260;if(v.offset< -260)v.offset=260;}
+  }
+  for(const w of movingWalkers){w.offset+=w.dir*w.speed*dt;if(w.offset>245)w.offset=-245;if(w.offset< -245)w.offset=245;if(w.vertical)w.mesh.position.set(w.lane,0,w.offset);else w.mesh.position.set(w.offset,0,w.lane);w.mesh.rotation.y=w.vertical?(w.dir>0?0:Math.PI):(w.dir>0?Math.PI/2:-Math.PI/2);w.mesh.position.y=.025+Math.abs(Math.sin(elapsed*7+w.phase))*.04;}
   world.dayTime=.5;sun.position.set(-55,115,45);sun.intensity=3.5*world.brightness;scene.background.set(0x92d7fb);scene.fog.color.set(0x92d7fb);scene.fog.density=.00115;ui.clock.textContent=`DAY ${String(world.day).padStart(2,'0')} · 12:00`;
   for(const c of collectibles){
     if(!c.active)continue;
@@ -375,13 +416,13 @@ function updateWorld(dt,elapsed){
     if(player.pos.distanceTo(c.mesh.position)<1.35){
       c.active=false;c.mesh.visible=false;c.halo.visible=false;world.collected++;addScore(250);
       showToast('SHARD COLLECTED  +250');
-      if(!challenge)setObjective('Explore the city','Collect glowing shards and find hidden routes.',world.collected,collectibles.length);
+      if(!challenge)setObjective('Explore the city','Wander the streets, find rooftops and climb to the skyline.',world.collected,collectibles.length);
     }
   }
   for(const cp of checkpoints){
     cp.group.rotation.y+=dt*.4;
     if(!challenge&&player.pos.distanceTo(new THREE.Vector3(cp.x,cp.y,cp.z))<2.4 && cp.label==='START'){
-      if(!cp.visited){cp.visited=true;showToast('PRESS E TO START ROOFTOP RUSH');}
+      if(!cp.visited){cp.visited=true;showToast('PRESS E TO START THE SKYLINE ASCENT');}
     }
   }
   if(challenge&&!challenge.finished){
@@ -393,12 +434,6 @@ function updateWorld(dt,elapsed){
 
 function checkCheckpoints(){
   if(!challenge)return;
-  if(challenge.type==='shards'){
-    const found=world.collected-challenge.baseCollected;
-    setObjective(challenge.name,'Collect five glowing shards before the timer runs out.',Math.min(found,challenge.total),challenge.total);
-    if(found>=challenge.total)completeChallenge();
-    return;
-  }
   const target=challenge.route[challenge.next];if(!target)return;
   const d=Math.hypot(player.pos.x-target[0],player.pos.y-target[1],player.pos.z-target[2]);
   if(d<2.7){challenge.next++;addScore(250);setObjective(challenge.name,'Gate cleared — keep your momentum.',challenge.next,challenge.total);showToast(`GATE ${challenge.next} / ${challenge.total}`);if(challenge.next>=challenge.total)completeChallenge();}
@@ -414,9 +449,7 @@ function nearestInteractable(){
 function interact(){
   const item=nearestInteractable();
   if(item?.type==='checkpoint'&&item.data.label==='START'&&!challenge){
-    startChallenge('rooftop');currentCheckpoint.set(-19,1.95,13);setPlayerPosition(-19,1.95,13);
-  }else if(item?.type==='challengePad'&&!challenge){
-    const profile=challengeProfiles[item.data.type];startChallenge(item.data.type);currentCheckpoint.set(...profile.start);setPlayerPosition(...profile.start);
+    startChallenge('skyline');currentCheckpoint.set(-19,1.95,13);setPlayerPosition(-19,1.95,13);
   }else if(!item){
     showToast('NOTHING TO INTERACT WITH');
   }
@@ -425,7 +458,7 @@ function interact(){
 function startGame(){
   ui.start.classList.add('hidden');ui.hud.classList.remove('hidden');world.started=true;world.paused=false;
   renderer.domElement.requestPointerLock?.();
-  showToast('WELCOME TO THE CITY — EXPLORE FREELY');
+  showToast('WELCOME TO NEW YORK — FIND THE START BEACON OR EXPLORE');
 }
 function pauseGame(){
   ui.settings?.classList.add('hidden');
@@ -440,8 +473,8 @@ function resumeGame(){
 function restartWorld(){
   world.score=0;world.collected=0;ui.score.textContent='000000';
   collectibles.forEach(c=>{c.active=true;c.mesh.visible=true;c.halo.visible=true;});
-  setPlayerPosition(0,.95,18);player.yaw=Math.PI;player.pitch=0;
-  currentCheckpoint.set(0,.95,18);resetChallenge();
+  setPlayerPosition(-19,.95,18);player.yaw=Math.PI;player.pitch=0;player.slideCombo=0;player.slideCharge=0;
+  currentCheckpoint.set(-19,.95,18);resetChallenge();
   ui.complete.classList.add('hidden');ui.pause.classList.add('hidden');
   world.paused=false;renderer.domElement.requestPointerLock?.();
   showToast('WORLD RESET');
@@ -499,7 +532,7 @@ function updateHUD(){
   ui.speed.textContent=Math.round(speed);
   const best=Number(localStorage.getItem('vertex-best-rooftop')||0);
   ui.best.textContent=best?formatTime(best):'—';
-  ui.boostLevel.textContent=`${(1+player.slideCharge*1.85).toFixed(2)}×`;ui.boostFill.style.width=`${player.slideCharge*100}%`;ui.boostStatus.textContent=player.slideHeld?'HOLD THROUGH LANDING':'RELEASE + JUMP TO BOOST';
+  ui.boostLevel.textContent=`CHAIN ${player.slideCombo} · ${(1.35+player.slideCharge*1.35+Math.min(2.2,player.slideCombo*.11)).toFixed(2)}×`;ui.boostFill.style.width=`${player.slideCharge*100}%`;ui.boostStatus.textContent=player.slideHeld?'HOLD THROUGH LANDING':'RELEASE + JUMP TO BOOST';
 }
 function animate(){
   requestAnimationFrame(animate);
