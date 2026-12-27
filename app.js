@@ -14,7 +14,7 @@ const ui = {
   objectiveProgress:$('objective-progress'), objectiveCount:$('objective-count'),
   toast:$('toast'), challenge:$('challenge-card'), challengeName:$('challenge-name'),
   challengeTimer:$('challenge-timer'), resultTime:$('result-time'), resultCopy:$('result-copy'),
-  interaction:$('interaction-hint'), settings:$('settings-screen'), settingsBtn:$('settings-btn'), settingsDone:$('settings-done'), fov:$('fov-setting'), sens:$('sens-setting'), bright:$('bright-setting'), cameraSetting:$('camera-setting'), invert:$('invert-setting'), fovValue:$('fov-value'), sensValue:$('sens-value'), brightValue:$('bright-value'), boostLevel:$('boost-level'), boostFill:$('boost-fill'), boostStatus:$('boost-status')
+  interaction:$('interaction-hint'), settings:$('settings-screen'), settingsBtn:$('settings-btn'), settingsDone:$('settings-done'), fov:$('fov-setting'), sens:$('sens-setting'), bright:$('bright-setting'), cameraSetting:$('camera-setting'), fovValue:$('fov-value'), sensValue:$('sens-value'), brightValue:$('bright-value'), boostLevel:$('boost-level'), boostFill:$('boost-fill'), boostStatus:$('boost-status')
 };
 
 const scene = new THREE.Scene();
@@ -33,7 +33,7 @@ renderer.toneMappingExposure = 1.22;
 $('game').prepend(renderer.domElement);
 
 const clock = new THREE.Clock();
-const world = { dayTime:0.5, day:1, score:0, collected:0, view:0, started:false, paused:true, toastTimer:0, brightness:1, sensitivity:1, invertLook:false };
+const world = { dayTime:0.5, day:1, score:0, collected:0, view:0, started:false, paused:true, toastTimer:0, brightness:1, sensitivity:1 };
 const player = {
   pos:new THREE.Vector3(-19,0.95,18), vel:new THREE.Vector3(), yaw:Math.PI,
   pitch:0, grounded:false, coyote:0, jumpBuffer:0, sliding:0, stamina:100,
@@ -171,23 +171,41 @@ function createWorld(){
     box('canal rail',35.7,.65,z, .14,1.1,10,materials.dark,false);
     box('canal rail',50.8,.65,z, .14,1.1,10,materials.dark,false);
   }
-  // Skyline parkour: a wide, gently rising staircase of generous rooftop platforms.
-  // Each landing is close enough to chain with a normal jump; the route climbs above the skyline.
+  // Skyline route: a broad, gently rising path that zig-zags across open air,
+  // rather than stacking platforms directly above one another like stairs.
   const parkMat=[materials.blue,materials.concrete,materials.orange,materials.dark];
-  const stairPoints=[];
-  for(let i=0;i<40;i++){
-    const x=-19, z=8-i*4.1, y=1.0+i*2.45;
-    stairPoints.push([x,y,z]);
-    box('skyline parkour landing '+i,x,y,z,12,1,12,parkMat[i%parkMat.length],true);
-    if(i%5===0 && i>0){box('stair landing plaza',x,y+.58,z,15,.16,15,materials.white,false,false);}
-  }
-  // A broad summit deck and railings provide a clear panoramic destination.
-  const summit=stairPoints[39];
-  box('summit observation deck',summit[0],summit[1]+1.0,summit[2],38,2,34,materials.orange,true);
-  for(let x=summit[0]-16;x<=summit[0]+16;x+=8){box('summit rail',x,summit[1]+2.6,summit[2]-15,.25,2,1,materials.white,false,false);box('summit rail',x,summit[1]+2.6,summit[2]+15,.25,2,1,materials.white,false,false);}
-  addTextMarker('THE SUMMIT',summit[0],summit[1]+7,summit[2],'#ffe08a');
-  const gateIndices=[0,3,6,9,12,15,18,21,24,27,30,33,36,39];
-  gateIndices.forEach((idx,n)=>{const q=stairPoints[idx];createCheckpoint(q[0],q[1]+1.45,q[2],String(n+1),idx===39);});
+  const parkourPoints=[
+    [-19,2.2,8],[-10,4.25,2],[0,6.3,8],[10,8.35,1],[19,10.4,-7],
+    [10,12.45,-15],[0,14.5,-9],[-10,16.55,-17],[-20,18.6,-25],
+    [-10,20.65,-33],[0,22.7,-26],[10,24.75,-34],[20,26.8,-42],
+    [10,28.85,-50],[0,30.9,-43],[-10,32.95,-51],[-20,35,-59],[-10,37.05,-67]
+  ];
+  parkourPoints.forEach((q,i)=>{
+    const [x,y,z]=q;
+    box('skyline parkour platform '+(i+1),x,y,z,11,1,11,parkMat[i%parkMat.length],true);
+    // Small contrasting edge strips make each landing easy to read in the air.
+    box('platform edge',x,y+.53,z-5.85,10,.08,.16,materials.lime,false,false);
+  });
+  if(typeof challengeProfiles!=='undefined') challengeProfiles.skyline.route=parkourPoints.map(q=>[q[0],q[1]+1.2,q[2]]);
+  const summit=parkourPoints[parkourPoints.length-1];
+  const deckY=summit[1]+1.1;
+  box('summit observation deck',summit[0],deckY,summit[2],42,2,38,materials.orange,true);
+  // Solid rooftop playground reward: connected ramps, banks, rails, ledges and launch blocks.
+  const playY=deckY+1.05, sx=summit[0], sz=summit[2];
+  box('playground central court',sx,playY,sz,34,.35,29,materials.concrete,true);
+  box('playground west bank',sx-12,playY+1.0,sz,7,2,22,materials.blue,true);
+  box('playground east bank',sx+12,playY+1.0,sz,7,2,22,materials.blue,true);
+  box('parkour launch block A',sx-7,playY+1.0,sz-7,5,2,5,materials.orange,true);
+  box('parkour launch block B',sx+1,playY+2.0,sz-7,5,4,5,materials.lime,true);
+  box('parkour launch block C',sx+9,playY+1.0,sz+6,5,2,5,materials.orange,true);
+  box('playground raised platform',sx-1,playY+2.4,sz+8,13,.5,7,materials.blue,true);
+  // Low rails and balance beams are solid, but deliberately low enough to vault or jump over.
+  for(let i=0;i<5;i++) box('balance beam',sx-13+i*6,playY+.65,sz+2,3,.35,1.0,materials.dark,true);
+  for(let i=0;i<4;i++) box('rail grind block',sx-10+i*7,playY+.55,sz-12,4,.25,.35,materials.orange,true);
+  for(let x=sx-18;x<=sx+18;x+=9){box('summit rail',x,deckY+1.55,sz-18,.25,2,1,materials.white,false,false);}
+  addTextMarker('SKYLINE PLAYGROUND',sx,playY+7,sz,'#ffe08a');
+  const gateIndices=[0,3,6,9,12,15,17];
+  gateIndices.forEach((idx,n)=>{const q=parkourPoints[idx];createCheckpoint(q[0],q[1]+1.45,q[2],String(n+1),idx===17);});
   createCheckpoint(-19,1.8,13,'START');
 
   // Living streets: moving taxis, buses, delivery vans and pedestrians.
@@ -274,7 +292,7 @@ function setObjective(title,desc,count,total){
   ui.objectiveProgress.style.width=`${total?count/total*100:0}%`;
 }
 function addScore(points){world.score+=points;ui.score.textContent=String(world.score).padStart(6,'0');}
-const challengeProfiles={skyline:{name:'THE SKYLINE ASCENT',start:[-19,1.95,13],route:[[-19,2.45,8],[-19,9.8,-4.3],[-19,17.15,-16.6],[-19,24.5,-28.9],[-19,31.85,-41.2],[-19,39.2,-53.5],[-19,46.55,-65.8],[-19,53.9,-78.1],[-19,61.25,-90.4],[-19,68.6,-102.7],[-19,75.95,-115],[-19,83.3,-127.3],[-19,90.65,-139.6],[-19,98,-151.9]],reward:5000}};
+const challengeProfiles={skyline:{name:'THE SKYLINE ASCENT',start:[-19,1.95,13],route:[],reward:5000}};
 function startChallenge(type='skyline'){
   if(challenge)return;
   const profile=challengeProfiles[type]||challengeProfiles.skyline;
@@ -300,7 +318,7 @@ function resetChallenge(){
   challenge?.beacons?.forEach(g=>scene.remove(g));
   challenge=null;ui.challenge.classList.add('hidden');
   checkpoints.forEach((c,i)=>{c.active=false;c.group.visible=true;});
-  setObjective('Explore New York','Find the start marker, then climb to the summit.',0,14);
+  setObjective('Explore New York','Find the start marker, then climb to the summit.',0,18);
 }
 
 function setPlayerPosition(x,y,z){
@@ -341,63 +359,83 @@ function groundSnap(previousY){
 }
 function updatePhysics(dt){
   const forward=(keys.KeyW?1:0)-(keys.KeyS?1:0);
-  const strafe=(keys.KeyA?1:0)-(keys.KeyD?1:0);
+  // D is camera-right and A is camera-left.
+  const strafe=(keys.KeyD?1:0)-(keys.KeyA?1:0);
   const input=new THREE.Vector3(strafe,0,forward); if(input.lengthSq()>1)input.normalize();
   const slideHeld=!!(keys.ShiftLeft||keys.ShiftRight), sprint=!!(keys.ControlLeft||keys.ControlRight);
-  const wasGrounded=player.grounded, speedNow=Math.hypot(player.vel.x,player.vel.z);
+  const wasGrounded=player.grounded;
   const sin=Math.sin(player.yaw),cos=Math.cos(player.yaw);
-  // W follows camera forward; air steering remains responsive by design.
   const wishX=input.x*cos+input.z*sin, wishZ=-input.x*sin+input.z*cos;
-  const hasInput=input.lengthSq()>.001, baseSpeed=sprint&&player.stamina>0?18:11;
-  const accel=player.grounded?24:5.5;
+  const hasInput=input.lengthSq()>.001, baseSpeed=sprint&&player.stamina>0?15:11;
+  const horizontalSpeed=Math.hypot(player.vel.x,player.vel.z);
   if(hasInput){
-    const horizontalSpeed=Math.hypot(player.vel.x,player.vel.z);
-    const alignment=horizontalSpeed>.01?(player.vel.x*wishX+player.vel.z*wishZ)/horizontalSpeed:1;
-    if(horizontalSpeed>baseSpeed*1.05 && alignment>.25){
-      // Preserve earned velocity when steering with the run; input adds a little more acceleration.
-      player.vel.x+=wishX*3.2*dt;
-      player.vel.z+=wishZ*3.2*dt;
+    if(player.grounded){
+      const target=baseSpeed;
+      const response=slideHeld?5.5:13.5;
+      player.vel.x=THREE.MathUtils.damp(player.vel.x,wishX*target,response,dt);
+      player.vel.z=THREE.MathUtils.damp(player.vel.z,wishZ*target,response,dt);
     }else{
-      // At ordinary speeds, accelerate smoothly; opposing input can still brake and turn you around.
-      const steer=horizontalSpeed>baseSpeed?Math.max(5,accel*.48):accel;
-      player.vel.x=THREE.MathUtils.damp(player.vel.x,wishX*baseSpeed,steer,dt);
-      player.vel.z=THREE.MathUtils.damp(player.vel.z,wishZ*baseSpeed,steer,dt);
+      // Air control bends the existing velocity toward the new heading without erasing momentum.
+      const speed=Math.hypot(player.vel.x,player.vel.z);
+      if(speed>.15){
+        const currentAngle=Math.atan2(player.vel.x,player.vel.z);
+        const targetAngle=Math.atan2(wishX,wishZ);
+        const delta=Math.atan2(Math.sin(targetAngle-currentAngle),Math.cos(targetAngle-currentAngle));
+        const turn=THREE.MathUtils.clamp(delta,-3.2*dt,3.2*dt);
+        const nextAngle=currentAngle+turn;
+        const gentlyAdded=Math.min(speed+1.1*dt,baseSpeed*1.48);
+        player.vel.x=Math.sin(nextAngle)*gentlyAdded;
+        player.vel.z=Math.cos(nextAngle)*gentlyAdded;
+      }else{
+        player.vel.x+=wishX*8*dt;player.vel.z+=wishZ*8*dt;
+      }
     }
-  } else { const friction=player.grounded?(slideHeld?0.22:0.72):0.045; player.vel.x=THREE.MathUtils.damp(player.vel.x,0,friction,dt);player.vel.z=THREE.MathUtils.damp(player.vel.z,0,friction,dt); }
+  }else{
+    const friction=player.grounded?(slideHeld?0.12:5.5):.12;
+    player.vel.x=THREE.MathUtils.damp(player.vel.x,0,friction,dt);
+    player.vel.z=THREE.MathUtils.damp(player.vel.z,0,friction,dt);
+  }
   player.slideHeld=slideHeld;
-  if(slideHeld&&hasInput){player.slideCharge=Math.min(1,player.slideCharge+dt*1.65);if(player.grounded){player.sliding=Math.min(1.2,player.sliding+dt*2.5);player.vel.x*=Math.pow(.9995,dt*60);player.vel.z*=Math.pow(.9995,dt*60);}}
-  else player.sliding=Math.max(0,player.sliding-dt*2.4);
+  if(slideHeld&&hasInput){
+    player.slideCharge=Math.min(1,player.slideCharge+dt*1.35);
+    if(player.grounded){player.sliding=Math.min(.8,player.sliding+dt*1.8);player.vel.x*=Math.pow(.998,dt*60);player.vel.z*=Math.pow(.998,dt*60);}
+  }else player.sliding=Math.max(0,player.sliding-dt*2.8);
   if(sprint&&hasInput&&player.stamina>0)player.stamina=Math.max(0,player.stamina-18*dt);else player.stamina=Math.min(100,player.stamina+20*dt);
-  player.jumpBuffer=Math.max(0,player.jumpBuffer-dt);if(player.grounded)player.coyote=.14;else player.coyote=Math.max(0,player.coyote-dt);
+  player.jumpBuffer=Math.max(0,player.jumpBuffer-dt);
+  if(player.grounded)player.coyote=.14;else player.coyote=Math.max(0,player.coyote-dt);
   if(player.jumpBuffer>0&&player.coyote>0){
     const charged=player.slideCharge;
     if(charged>.15&&!slideHeld){
-      // Each clean chained slidehop compounds the previous velocity. There is deliberately no speed cap.
-      player.slideCombo=Math.min(40,player.slideCombo+1);
-      const boost=1.35+charged*1.35+Math.min(2.2,player.slideCombo*.11);
-      const v=Math.hypot(player.vel.x,player.vel.z);
-      if(v>.1){player.vel.x*=boost;player.vel.z*=boost;}else if(hasInput){player.vel.x=wishX*baseSpeed*boost;player.vel.z=wishZ*baseSpeed*boost;}
-      showToast(`SLIDEHOP ×${boost.toFixed(2)} · CHAIN ${player.slideCombo}`);
+      // Krunker-inspired chaining: small, repeatable gains that build gradually, not explosive multipliers.
+      player.slideCombo=Math.min(12,player.slideCombo+1);
+      const current=Math.hypot(player.vel.x,player.vel.z);
+      const target=baseSpeed*(1+Math.min(.48,player.slideCombo*.04));
+      if(current>.1){const next=Math.min(target,current*1.045);const scale=next/current;player.vel.x*=scale;player.vel.z*=scale;}
+      else if(hasInput){player.vel.x=wishX*target*.8;player.vel.z=wishZ*target*.8;}
+      showToast(`SLIDEHOP · CHAIN ${player.slideCombo}`);
     }else player.slideCombo=Math.max(0,player.slideCombo-1);
-    player.vel.y=slideHeld?10.2:12.2;player.grounded=false;player.coyote=0;player.jumpBuffer=0;player.sliding=0;player.slideCharge=0;
+    player.vel.y=slideHeld?10.0:11.6;player.grounded=false;player.coyote=0;player.jumpBuffer=0;player.sliding=0;player.slideCharge=0;
   }
-  player.vel.y-=24.5*dt;player.vel.y=Math.max(player.vel.y,-55);player.grounded=false;const prevY=player.pos.y;
-  resolveAxis('x',player.vel.x*dt);resolveAxis('z',player.vel.z*dt);resolveAxis('y',player.vel.y*dt);if(!player.grounded)groundSnap(prevY);
-  if(!wasGrounded&&player.grounded&&slideHeld){player.slideCharge=Math.min(1,player.slideCharge+.35);showToast('LANDING CHARGED — RELEASE SHIFT + JUMP');}
-  if(player.pos.y < -18){setPlayerPosition(currentCheckpoint.x,currentCheckpoint.y,currentCheckpoint.z);player.slideCombo=0;player.slideCharge=0;showToast('CHECKPOINT RECOVERED');if(challenge){challenge=null;ui.challenge.classList.add('hidden');setObjective('Try again','You fell. Find the start beacon to restart the ascent.',0,14);}}
-  // No invisible city-edge walls: the player can roam the entire continuous map.
+  player.vel.y-=24.5*dt;player.vel.y=Math.max(player.vel.y,-55);player.grounded=false;
+  const prevY=player.pos.y;
+  resolveAxis('x',player.vel.x*dt);resolveAxis('z',player.vel.z*dt);resolveAxis('y',player.vel.y*dt);
+  if(!player.grounded)groundSnap(prevY);
+  if(!wasGrounded&&player.grounded&&slideHeld){player.slideCharge=Math.min(1,player.slideCharge+.25);showToast('LANDING CHARGED — RELEASE SHIFT + JUMP');}
+  if(player.pos.y < -18){setPlayerPosition(currentCheckpoint.x,currentCheckpoint.y,currentCheckpoint.z);player.slideCombo=0;player.slideCharge=0;showToast('CHECKPOINT RECOVERED');if(challenge){challenge=null;ui.challenge.classList.add('hidden');setObjective('Try again','Find the start beacon to restart the ascent.',0,18);}}
 }
 function updateCamera(dt){
+  // Keep the view horizon level: jumping moves the camera with the player but never pitches it.
+  player.pitch=0;
   const target=new THREE.Vector3(player.pos.x,player.pos.y+player.cameraHeight,player.pos.z);
-  const lookDir=new THREE.Vector3(Math.sin(player.yaw)*Math.cos(player.pitch),Math.sin(player.pitch),Math.cos(player.yaw)*Math.cos(player.pitch));
+  const lookDir=new THREE.Vector3(Math.sin(player.yaw),0,Math.cos(player.yaw));
   if(world.view===0){
-    camera.position.lerp(target,1-Math.exp(-18*dt));
+    camera.position.lerp(target,1-Math.exp(-22*dt));
     camera.lookAt(target.clone().add(lookDir));
   }else{
-    const behind=new THREE.Vector3(-Math.sin(player.yaw)*5,2.2,-Math.cos(player.yaw)*5);
+    const behind=new THREE.Vector3(-Math.sin(player.yaw)*5,2.0,-Math.cos(player.yaw)*5);
     const desired=target.clone().add(behind);
-    camera.position.lerp(desired,1-Math.exp(-8*dt));
-    camera.lookAt(player.pos.x,player.pos.y+1.1,player.pos.z);
+    camera.position.lerp(desired,1-Math.exp(-10*dt));
+    camera.lookAt(player.pos.x+lookDir.x*2,player.pos.y+1.15,player.pos.z+lookDir.z*2);
   }
 }
 function updateWorld(dt,elapsed){
@@ -492,7 +530,7 @@ function onKeyUp(e){keys[e.code]=false;}
 function onMouseMove(e){
   if(!pointerLocked||world.paused)return;
   player.yaw-=e.movementX*.0022*world.sensitivity;
-  player.pitch=THREE.MathUtils.clamp(player.pitch+(world.invertLook?1:-1)*e.movementY*.0018*world.sensitivity,-1.25,1.25);
+  // Vertical mouse movement is intentionally ignored to keep the horizon level.
 }
 document.addEventListener('keydown',onKeyDown);document.addEventListener('keyup',onKeyUp);
 document.addEventListener('mousemove',onMouseMove);
@@ -512,14 +550,13 @@ ui.continueBtn.addEventListener('click',()=>{ui.complete.classList.add('hidden')
 $('game').addEventListener('contextmenu',e=>e.preventDefault());
 
 
-function syncSettings(){ui.fov.value=String(camera.fov);ui.fovValue.textContent=`${camera.fov}°`;ui.sens.value=String(Math.round(world.sensitivity*100));ui.sensValue.textContent=`${world.sensitivity.toFixed(1)}×`;ui.bright.value=String(Math.round(world.brightness*100));ui.brightValue.textContent=`${Math.round(world.brightness*100)}%`;ui.cameraSetting.value=String(world.view);ui.invert.checked=world.invertLook;}
+function syncSettings(){ui.fov.value=String(camera.fov);ui.fovValue.textContent=`${camera.fov}°`;ui.sens.value=String(Math.round(world.sensitivity*100));ui.sensValue.textContent=`${world.sensitivity.toFixed(1)}×`;ui.bright.value=String(Math.round(world.brightness*100));ui.brightValue.textContent=`${Math.round(world.brightness*100)}%`;ui.cameraSetting.value=String(world.view);}
 ui.settingsBtn?.addEventListener('click',()=>{syncSettings();ui.settings.classList.remove('hidden');ui.pause.classList.add('hidden');});
 ui.settingsDone?.addEventListener('click',()=>{ui.settings.classList.add('hidden');ui.pause.classList.remove('hidden');showToast('SETTINGS SAVED');});
 ui.fov?.addEventListener('input',()=>{camera.fov=Number(ui.fov.value);camera.updateProjectionMatrix();ui.fovValue.textContent=`${camera.fov}°`;});
 ui.sens?.addEventListener('input',()=>{world.sensitivity=Number(ui.sens.value)/100;ui.sensValue.textContent=`${world.sensitivity.toFixed(1)}×`;});
 ui.bright?.addEventListener('input',()=>{world.brightness=Number(ui.bright.value)/100;ui.brightValue.textContent=`${Math.round(world.brightness*100)}%`;});
 ui.cameraSetting?.addEventListener('change',()=>{world.view=Number(ui.cameraSetting.value);});
-ui.invert?.addEventListener('change',()=>{world.invertLook=ui.invert.checked;});
 
 function resize(){
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
@@ -532,7 +569,7 @@ function updateHUD(){
   ui.speed.textContent=Math.round(speed);
   const best=Number(localStorage.getItem('vertex-best-rooftop')||0);
   ui.best.textContent=best?formatTime(best):'—';
-  ui.boostLevel.textContent=`CHAIN ${player.slideCombo} · ${(1.35+player.slideCharge*1.35+Math.min(2.2,player.slideCombo*.11)).toFixed(2)}×`;ui.boostFill.style.width=`${player.slideCharge*100}%`;ui.boostStatus.textContent=player.slideHeld?'HOLD THROUGH LANDING':'RELEASE + JUMP TO BOOST';
+  ui.boostLevel.textContent=`CHAIN ${player.slideCombo} · +${Math.round(Math.min(48,player.slideCombo*4))}%`;ui.boostFill.style.width=`${player.slideCharge*100}%`;ui.boostStatus.textContent=player.slideHeld?'HOLD THROUGH LANDING':'RELEASE + JUMP TO BOOST';
 }
 function animate(){
   requestAnimationFrame(animate);
